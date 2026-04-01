@@ -28,7 +28,7 @@ journal-generator/
 
 ---
 
-## NOTE: 
+### NOTE: 
  
 Please Create your own GROQ API KEY to run it in your local. Add the API key to .env file here journal-generator/backend/.env
 
