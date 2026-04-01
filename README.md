@@ -11,7 +11,7 @@ journal-generator/
 ├── backend/
 │   ├── main.py                 ← FastAPI app (API routes)
 │   ├── syllabus_parser.py      ← Extracts text from .docx
-│   ├── ai_agent.py             ← Claude API calls (2 calls)
+│   ├── ai_agent.py             ← GROQ API Call
 │   ├── excel_builder.py        ← openpyxl Excel generation
 │   ├── template.xlsx           ← Base Excel template (DO NOT DELETE)
 │   ├── requirements.txt        ← Python dependencies
@@ -28,236 +28,73 @@ journal-generator/
 
 ---
 
-## Prerequisites (Install Once)
+## NOTE: 
+ 
+Please Create your own GROQ API KEY to run it in your local. Add the API key to .env file here journal-generator/backend/.env
 
-### 1. Python 3.10+
-```bash
-python --version   # Should show 3.10 or higher
-```
-Download from: https://www.python.org/downloads/
-
-### 2. Node.js 18+
-```bash
-node --version     # Should show v18 or higher
-npm --version      # Should show 9 or higher
-```
-Download from: https://nodejs.org/
-
-### 3. Anthropic API Key
-- Go to: https://console.anthropic.com/
-- Create an account → API Keys → Create Key
-- Copy your key (starts with `sk-ant-...`)
-
----
-
+Example: GROQ_API_KEY=gsk_your_key_here
 ## STEP-BY-STEP EXECUTION
 
-### ── STEP 1: Get the API Key ──────────────────────────────────
+Step 1 — Go to backend folder
 
-```bash
-# Navigate to backend folder
-cd journal-generator/backend
+Navigate to -> cd journal-generator/backend
 
-# Copy the env example
-cp .env.example .env
+Step 2 — Create virtual environment (only first time)
 
-# Open .env and paste your Anthropic API key
-# ANTHROPIC_API_KEY=sk-ant-your-key-here
-```
+python3 -m venv venv
 
----
+Step 3 — Activate virtual environment
 
-### ── STEP 2: Set Up Python Backend ───────────────────────────
-
-```bash
-# You should be in: journal-generator/backend/
-
-# Create a virtual environment (keeps dependencies isolated)
-python -m venv venv
-
-# Activate it:
-# On Mac/Linux:
 source venv/bin/activate
-# On Windows:
-venv\Scripts\activate
 
-# Your terminal should now show (venv) at the start
+Step 4 — Install dependencies (only first time)
 
-# Install all dependencies
-pip install -r requirements.txt
+pip install fastapi uvicorn python-docx openpyxl python-multipart python-dotenv groq
 
-# Verify installation (should show no errors)
-python -c "import fastapi, anthropic, openpyxl, docx; print('All OK')"
-```
+Step 5 — Create .env file (only first time)
 
----
 
-### ── STEP 3: Load API Key into Environment ───────────────────
+echo "GROQ_API_KEY=gsk_your_key_here" > .env 
 
-```bash
-# On Mac/Linux:
-export ANTHROPIC_API_KEY=sk-ant-your-key-here
-
-# On Windows (Command Prompt):
-set ANTHROPIC_API_KEY=sk-ant-your-key-here
-
-# On Windows (PowerShell):
-$env:ANTHROPIC_API_KEY="sk-ant-your-key-here"
-```
-
----
-
-### ── STEP 4: Start the Backend Server ───────────────────────
-
-```bash
-# Make sure you're in: journal-generator/backend/
-# Make sure (venv) is active
+Step 6 — Run the server
 
 uvicorn main:app --reload --port 8000
-```
+
+Every time after that, just run: 
+
+cd journal-generator/backend
+source venv/bin/activate
+uvicorn main:app --reload --port 8000
+
+To verify it's running, open a new terminal tab and run:
+
+http://localhost:8000/health
 
 You should see:
-```
-INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
-INFO:     Started reloader process
-INFO:     Application startup complete.
-```
+json
+{"status": "ok", "message": "Journal Generator API is running"}
 
-**Test it works:**
-Open browser → http://localhost:8000/health
-Should show: `{"status":"ok","message":"Journal Generator API is running"}`
+Step 1 — Go to frontend folder
 
-Also check interactive API docs: http://localhost:8000/docs
-
----
-
-### ── STEP 5: Set Up React Frontend ──────────────────────────
-
-**Open a NEW terminal window** (keep backend running in first terminal)
-
-```bash
-# Navigate to frontend folder
 cd journal-generator/frontend
 
-# Install Node dependencies (~2-3 minutes first time)
+Step 2 — Install dependencies (only first time)
+
 npm install
 
-# Start the React development server
+Step 3 — Start the app
+
 npm start
-```
 
-Browser will auto-open: http://localhost:3000
+Browser automatically opens at http://localhost:3000
 
----
 
-### ── STEP 6: Use the App ──────────────────────────────────────
+### Use the App 
 
 1. **Upload Syllabus** — Click the upload area or drag & drop your .docx syllabus file
 2. **Select Week** — Click the week number (W1 through W10)
 3. **Select Journal Type** — Click "Reflective Journal" or "Reflective Lab Journal"
-4. **Preview (Optional)** — Click "Preview Extracted Module" to verify Claude extracted the right module data
-5. **Generate** — Click "Generate & Download Excel" — wait ~15 seconds — file downloads automatically
+4. **Preview (Optional)** — Click "Preview Extracted Module" to verify extracted the right module data
+5. **Generate** — Click "Generate & Download Excel" — wait ~15 seconds — file downloads automatically.
 
----
 
-## API Endpoints Reference
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/health` | Check if backend is running |
-| POST | `/generate` | Generate Excel document |
-| POST | `/extract-only` | Preview extracted module data |
-
-### Test with curl:
-```bash
-# Health check
-curl http://localhost:8000/health
-
-# Extract only (preview)
-curl -X POST http://localhost:8000/extract-only \
-  -F "syllabus=@/path/to/your/syllabus.docx" \
-  -F "week=10"
-
-# Generate Excel
-curl -X POST http://localhost:8000/generate \
-  -F "syllabus=@/path/to/your/syllabus.docx" \
-  -F "week=10" \
-  -F "journal_type=RJ" \
-  --output Week10_RJ.xlsx
-```
-
----
-
-## Troubleshooting
-
-### "ANTHROPIC_API_KEY not set"
-```bash
-export ANTHROPIC_API_KEY=your-key-here
-# Then restart: uvicorn main:app --reload
-```
-
-### "Module not found" errors
-```bash
-pip install -r requirements.txt
-```
-
-### "CORS error" in browser
-Make sure backend is running on port 8000. Check `.env.example` — the frontend proxies to `localhost:8000`.
-
-### "Template not found"
-Make sure `template.xlsx` is in the `backend/` folder.
-
-### React won't start
-```bash
-cd frontend
-rm -rf node_modules
-npm install
-npm start
-```
-
----
-
-## How It Works (Flow)
-
-```
-1. User uploads syllabus.docx + selects Week 7 + RLJ
-         ↓
-2. python-docx extracts all text from the .docx
-         ↓
-3. Claude Call 1 (claude-sonnet-4-6):
-   "Extract Module-VII data from this syllabus for week 7"
-   → Returns: { module_name, topics[], lab_title, keywords[] }
-         ↓
-4. Claude Call 2 (claude-sonnet-4-6):
-   "Generate RLJ model answer and evaluation prompts for Module-VII"
-   → Returns: { model_answer, topics_covered, rj_prompt, rlj_prompt }
-         ↓
-5. openpyxl loads template.xlsx
-   → Updates: ProjectLearningResources, ProjectPromptConfig, ProjectAIEvaluation, Courses
-         ↓
-6. FastAPI returns the .xlsx as a file download
-         ↓
-7. Browser auto-downloads the file
-```
-
----
-
-## Adding a New Syllabus
-
-No code changes needed. Just upload any .docx syllabus in the UI. The pipeline works for:
-- Physics, Chemistry, Mathematics
-- Computer Science, Data Science
-- Any subject with 10 modules + lab experiments
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Frontend | React 18, Axios, Google Fonts |
-| Backend | FastAPI, Python 3.10+ |
-| AI | Anthropic Claude claude-sonnet-4-6 |
-| Excel | openpyxl |
-| Docx parsing | python-docx |
-| Server | Uvicorn |
