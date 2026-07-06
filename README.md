@@ -1,7 +1,38 @@
 # Journal Generator — Full Setup & Execution Guide
 
-## What This App Does
-Upload any course syllabus (.docx) → Select a week (1–10) → Select journal type (RJ or RLJ) → Download a fully populated Excel (.xlsx) document with correct topics, prompts, model answers, and evaluation data.
+## Goal (Simple Explanation)
+
+Creating Reflective Journals (RJ) and Reflective Lab Journals (RLJ) for Aurora University is a manual process: read the syllabus, update multiple sheets, create IDs, generate prompts, update learning resources, configure evaluations, and prepare files for loading into the platform.
+
+This application is an **AI-powered workflow** that takes a syllabus (`.docx`) as input and automatically generates platform-ready Excel configurations with minimal manual effort.
+
+### What the application does today
+
+| Step | Capability |
+|------|------------|
+| **Read syllabus & identify weekly topics** | Parses the `.docx` file and uses Groq AI to extract subject name, module title, individual topics, lab details, and keywords for the **selected week** (Week 1 → Module-I … Week 10 → Module-X). |
+| **Create RJ / RLJ configurations** | Generates one configuration per run. The user picks **one week (1–10)** and **one journal type** (RJ or RLJ). RLJ is only available when the syllabus contains a lab section (detected automatically). |
+| **Populate sheets & generate IDs** | Fills all required template sheets — `ResourcesData`, `ResourceSchedule`, `Topics`, `Courses`, `Units`, `Projects`, `ProjectPromptConfig`, `ProjectLearningResources`, `ProjectAIEvaluation` — with fresh, cross-matched UUIDs. |
+| **Create prompts & learning resources** | AI generates the evaluation prompt, learning-resource markdown content, and a model answer tailored to that week’s module and topics. |
+| **Validate generated data** | Checks file format and syllabus length, validates extracted fields and generated content before export, validates prompt placeholders before AI calls, and offers an optional **Preview Extracted Module** step in the UI. |
+| **Prepare final files** | Downloads a populated `.xlsx` file ready for manual import into the platform. A copy is also saved locally under `Desktop/journal_outputs`. |
+
+### Current scope & limitations
+
+- The **web UI generates one week and one journal type per run**. To cover all 10 weeks (and both RJ + RLJ where applicable), repeat the flow for each combination (~10–20 runs per subject).
+- The backend also exposes a `/generate-all` API endpoint that can produce a ZIP of all weeks in one call, but this is **not wired into the frontend UI** yet.
+- There is **no automated Beta/Production deployment** — the output is Excel files for manual upload.
+- Requires a **GROQ API key** in `backend/.env`.
+
+### Expected outcome
+
+Reduce per-week content preparation from manual spreadsheet editing (hours per subject) to roughly **~15 seconds of AI generation per file**, while keeping IDs, prompts, learning resources, and evaluations consistent across subjects and terms.
+
+---
+
+## What This App Does (Quick Start)
+
+Upload a course syllabus (`.docx`) → Select a week (1–10) → Select journal type (RJ or RLJ) → Download a fully populated Excel (`.xlsx`) with correct topics, prompts, model answers, and evaluation data.
 
 ---
 
@@ -13,7 +44,9 @@ journal-generator/
 │   ├── syllabus_parser.py      ← Extracts text from .docx
 │   ├── ai_agent.py             ← GROQ API Call
 │   ├── excel_builder.py        ← openpyxl Excel generation
-│   ├── template.xlsx           ← Base Excel template (DO NOT DELETE)
+│   ├── rj_template.xlsx        ← RJ Excel template (DO NOT DELETE)
+│   ├── rlj_template.xlsx       ← RLJ Excel template (DO NOT DELETE)
+│   ├── validator.py            ← Pre-export data validation
 │   ├── requirements.txt        ← Python dependencies
 │   └── .env.example            ← Copy to .env and add API key
 └── frontend/
