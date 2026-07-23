@@ -3,6 +3,7 @@
 **/.env
 backend/google-credentials.json
 backend/oauth-client.json
+backend/google-oauth-token.json
 **/google-credentials.json
 
 # Python

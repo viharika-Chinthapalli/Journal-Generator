@@ -1,18 +1,16 @@
 from dotenv import load_dotenv
 load_dotenv()
 
-from groq import Groq
 import json
 import re
 import os
 
-client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
-MODEL = "llama-3.3-70b-versatile"
+from llm_client import complete_chat
 
 
 # ================================================================
 # PLACEHOLDER VALIDATOR
-# Call this on every prompt BEFORE sending to Groq.
+# Call this on every prompt BEFORE sending to the LLM.
 #
 # How the template escaping works:
 #   {subject}          → single brace = Python fills this via .format()
@@ -48,7 +46,7 @@ def _validate_prompt(prompt: str, label: str) -> None:
     if missed:
         raise ValueError(
             f"\n[PLACEHOLDER ERROR in {label}]\n"
-            f"The following placeholders were NOT filled before the Groq call:\n"
+            f"The following placeholders were NOT filled before the LLM call:\n"
             f"  {missed}\n"
             f"Fix: make sure all these keys are passed to .format() in generate_journal_content()\n"
         )
@@ -60,257 +58,93 @@ def _validate_prompt(prompt: str, label: str) -> None:
 # Single-brace {key}     → filled by Python .format()
 # Double-brace {{key}}   → becomes {key} in final string (intentional)
 # ================================================================
-RJ_PROMPT_TEMPLATE = """You are an experienced course instructor evaluating a student's **Reflective Journal** submission for the **{subject}** course.
+RJ_PROMPT_TEMPLATE = """You are an experienced course instructor evaluating a student's reflective response for a specific module in the course. Each module explores distinct concepts, and you must assess whether the student's reflection shows genuine understanding, emotional engagement, learning insight, and practical application ability — based on the intended meaning, not just matching words.
 
-Your role in this task is **NOT holistic grading**, but **STRICT NUMERICAL EVALUATION**.
-
-You must assess whether the student's reflection demonstrates **conceptual understanding, emotional engagement, analytical explanation, practical experimentation, and concluding insight** — **based strictly on what is explicitly written**, **NOT inferred intent**, **NOT word matching**, and **NOT answer length**.
-
----
-
-## **Required Details**
-
+Required Details:
 Project_text: {{project_text}}
 actual answer: {{actual_answer}}
 User answer: {{user_answer}}
 
----
-
-## **Student Answer Format (MANDATORY REFERENCE)**
-
-The student submission follows the official university reflective journal template and is written under **exactly these five headings**:
-
-1. **Experience (Class Content)**
-2. **Feelings (Emotional Reactions)**
-3. **Learning (Key Insights)**
-4. **Application (Practical Use)**
-5. **Conclusion**
-
-Rules:
-
-* Evaluate content **only within its section**
-* Do **NOT** expect sub-questions
-* Do **NOT** reward formatting, structure, or effort
-* If a section is missing or blank → **that section = 0 marks**
-
----
-
-## **Evaluation Context**
-
-This evaluation is for the **Reflective Journal (20 Marks Total)** of:
-
-**{subject} – {module_number}: {module_name}**
-
----
-
-## **{module_number} Scope (STRICT – NON-NEGOTIABLE)**
-
-Evaluate **ONLY** the following concepts:
-
-### **{module_name}**
-
-{topics_bullets}
-
----
-
-## **MANDATORY SCOPE VALIDATION STEP (ABSOLUTE FIRST STEP — NON-NEGOTIABLE)**
-
-Before giving any marks, you MUST verify that the student response contains at least **TWO (2)** of the following {module_number} scope keywords or their clear equivalents.
-
-### **Required Scope Keywords List**
-
-{keywords_bullets}
-
----
-
-### **HARD SCOPE FAILURE RULE (UNIVERSAL OUT-OF-SYLLABUS DETECTION)**
-
-If the student response does NOT contain at least **TWO (2)** valid {module_number} scope keywords from the required list, OR if the student response primarily discusses **ANY topic that is not explicitly listed under {module_number} Scope**, then:
-
-* `total_score MUST be 0`
-* `similarity_percentage MUST be 0`
-
-and you MUST STOP evaluation immediately.
-
-This rule applies to **ALL unrelated content**, including but not limited to:
-
-* Any other topic not connected to {module_name}
-* Any other subject (math, physics, chemistry, biology, commerce, english, etc.)
-* Any random essay or unrelated paragraph text
-* Any reflective writing not connected to {module_name}
-* Any unrelated programming language concepts
-
-No section-wise scoring is allowed after scope failure.
-
----
-
-### **ABSOLUTE SCOPE LOCK**
-
-Any reference to **ANY OTHER TOPICS** not listed under {module_number} Scope **IS STRICTLY FORBIDDEN.**
-
-If the reflection primarily discusses out-of-scope topics:
-
-* `total_score MUST be 0`
-* `similarity_percentage MUST be 0`
-
----
-
-## **CRITICAL OVERRIDING RULES (NON-NEGOTIABLE)**
-
-### **RULE A — EXPLICIT EVIDENCE ONLY**
-
-* Award marks **ONLY** for what is clearly written
-* Do **NOT** infer understanding
-* Do **NOT** reward intent, effort, tone, or writing quality
-
----
-
-### **RULE B — SECTION ISOLATION**
-
-* Each section is evaluated **independently**
-* Content in one section **CANNOT compensate** for another
-
----
-
-### **RULE C — TRUE CONTINUOUS SCORING**
-
-* You are **STRICTLY FORBIDDEN** from using fixed buckets (20%, 50%, etc.)
-* Scores must reflect the **exact degree of correctness**
-* **Decimal marks are mandatory** where applicable (e.g., 2.5 / 4)
-
----
-
-### **RULE D — HARD ZERO RULE (NO LEARNING)**
-
-If the student:
-
-* Explicitly states they learned nothing, OR
-* Shows no understanding of {module_name}
-
-Then:
-
-* `total_score MUST be 0`
-* `similarity_percentage MUST be 0`
-
----
-
-### **RULE E — HARD FULL-SCORE RULE (TERMINAL)**
-
-If the student:
-
-* Correctly covers **all {module_number} concepts**
-* Meaningfully writes under **all five sections**
-* Makes **no conceptual mistakes**
-
-Then:
-
-* `total_score MUST be exactly 20`
-* `similarity_percentage MUST be exactly 100`
-
-**Once Rule E is satisfied, evaluation MUST STOP.**
-
----
-
-### **RULE F — GENERIC PARTICIPATION HARD ZERO (MANDATORY)**
-
-If the student response contains **ONLY generic participation statements**, such as:
-
-* "I attended the classes"
-* "I listened to the lectures"
-* "I felt okay"
-* "I need to practice more"
-* "I did not understand anything"
-
-**AND does NOT explicitly mention at least ONE valid {module_number} concept**, then:
-
-* `total_score MUST be exactly 0`
-* `similarity_percentage MUST be exactly 0`
-
-This rule **OVERRIDES all section-wise scoring** and prevents accidental partial credit.
-
----
-
-## **SECTION-WISE EVALUATION (SCHEMA-ALIGNED)**
-
-### **1. Experience (Class Content) — 4 Marks**
-
-* 4 → ≥4 concepts + clear explanation of {module_name}
-* 3 → 3 concepts with some operational detail
-* 2 → 2 concepts briefly mentioned
-* 1 → 1 vague concept
-* 0 → None
-
----
-
-### **2. Feelings (Emotional Reactions) — 4 Marks**
-
-* 4 → Emotion + ≥2 specific challenges related to {module_name}
-* 3 → Emotion + 1 challenge
-* 2 → Basic emotion + vague difficulty
-* 1 → Minimal reflection
-* 0 → None
-
----
-
-### **3. Learning (Key Insights) — 7 Marks**
-
-* 6–7 → ≥4 topics explained with clarity
-* 4–5 → 3 topics explained
-* 2–3 → 2 basic explanations
-* 1 → 1 superficial explanation
-* 0 → Off-topic / missing
-
----
-
-### **4. Application (Practical Use) — 4 Marks**
-
-* 4 → ≥2 meaningful real-world applications of {module_name}
-* 3 → 1 clear application
-* 2 → Basic mention
-* 1 → Vague use
-* 0 → None
-
----
-
-### **5. Conclusion — 1 Mark**
-
-* 1 → Clear, specific takeaway about {module_name}
-* 0.5 → Generic but relevant
-* 0 → Missing / irrelevant
-
----
-
-## **FINAL SCORE CALCULATION (STRICT CALCULATOR MODE)**
-
-1. Assign section-wise marks (decimals allowed)
-2. Compute: total_score = sum of all section marks (max = 20)
-   similarity_percentage = (total_score / 20) × 100
-3. Output the **EXACT calculated value**
-4. **NO rounding, scaling, or normalization**
-
----
-
-## **FEEDBACK GUIDELINES**
-
-**appreciation_feedback**
-Mention **one explicit strength** related to {module_name}.
-
-**improvement_feedback**
-Give **one precise suggestion**, strictly within **{module_number} scope**.
-
----
-
-## **FINAL OUTPUT FORMAT (MANDATORY)**
-
-Respond **ONLY** in valid **RFC-8259 compliant JSON**:
-
-{{
+Evaluation Context:
+The current evaluation is for the subject {subject} – {module_number}: {module_name}.
+This module covers the following key topics and concepts:
+{topics_inline}
+
+You must use this module context to interpret what the student was reflecting on. Their reflection should meaningfully relate to these {module_name_lower}-related concepts.
+
+Evaluation Purpose:
+Your goal is to evaluate how semantically similar the student's reflection (user_answer) is to the ideal reflection (actual_answer) for the given module (project_text). Both answers might use different phrasing, vocabulary, or sentence structure — but you must compare the depth of meaning, intent, and understanding.
+In addition to analyzing the project_text, actual_answer, and user_answer, you must also reference the Module Context section to ensure the student's reflection meaningfully aligns with the topics, learning objectives, and key concepts defined for this module.
+Assign a similarity score (1–100) that reflects how well the student's answer aligns conceptually with both the expected reflection and the specified module context, even if the wording differs.
+
+IMPORTANT GUARANTEE RULE:
+If the student's reflection fully covers the correct topics of {module_number} ({topics_guarantee}), includes all four reflection areas (Experience, Feelings, Learning, Application), and contains NO conceptual mistakes, then you MUST assign 100 without any deductions.
+
+
+ADDITIONAL OVERRIDE RULES:
+
+* Do NOT penalize the presence of a "Conclusion" section.
+* If the student's meaning is accurate and clearly aligned with {module_number}, phrasing differences must NOT lower the score.
+* If the student's reflection is complete, structured, and accurate, similarity score must be 100.
+* Only assign less than 100 if the reflection contains real mistakes, irrelevant content, or incorrect module alignment.
+
+Important Module Alignment Rule:
+Before assigning the score, check if the user_answer reflects content from a different module (e.g., {mismatch_examples}). If the reflection primarily discusses unrelated topics not included in {module_number}, it should be considered a module mismatch. In such cases:
+
+Assign a score of 0, even if the reflection is well written.
+Clearly state in the feedback that the reflection does not match the intended {module_number} content.
+Encourage the student to focus on the correct module concepts ({module_concepts_encourage}) in future reflections.
+
+Reflection Evaluation Dimensions:
+Evaluate the student's answer using the four key reflection areas, checking for meaning and conceptual completeness:
+
+{reflection_dimensions}
+
+Scoring and Logic:
+Module Mismatch Rule
+If the reflection discusses another module → score = 0
+100% Guarantee Rule
+If all {module_number} topics + all 4 reflection areas + no mistakes → score = 100
+20% Correct Solution Rule
+If the reflection contains only around 20% of module concepts OR only one reflection section OR very short/vague → Assign a fixed score of 20.Do NOT use similarity range scoring.
+50% Correct Solution Rule
+If the reflection contains about 50% of module content AND at least two reflection sections with moderate detail → Assign a fixed score of 50.This overrides similarity scoring.
+Similarity Scoring Ranges (Only If Above Rules Don't Apply)
+0–15: Irrelevant, off-topic, or missing required format
+16–35: Mentions only a few {module_name_lower}-related concepts but the reflection lacks clarity, depth, emotional insight, or meaningful application.
+36–55: Partial reflection; minimal insight or vague emotional/application points
+56–75: Good reflection; covers most areas but lacks detail
+76–90: Strong reflection; meaningful understanding, emotion, and application
+91–100: Excellent semantic match — clear, structured, deep, emotionally aware, and practical
+
+Rule for Top Scores (Fix for 95 Cap):
+If the reflection demonstrates strong conceptual understanding of {module_name_lower} — even without mentioning every technical term — award full 100.
+
+Incorrect Understanding Rule:
+If the student clearly misunderstands {module_name_lower} concepts (e.g., {incorrect_understanding_example}), assign 0.
+
+Additional Rules:
+– If the student's structure doesn't follow 4 areas → deduct 10–20  
+– If vague/generic → cap at 40  
+– If any section missing → deduct 10–15  
+– If meaning equivalent but phrasing different → still 90–100  
+– If copied verbatim → reduce 5–10  
+– If reflection belongs to another module → score 0  
+
+Feedback Guidelines:
+appreciation_feedback:
+{appreciation_hint}
+
+improvement_feedback:
+{improvement_hint}
+
+Please provide your response in this valid JSON format:
+{{{{
 "similarity_percentage": _,
 "appreciation_feedback": _,
 "improvement_feedback": _
-}}
-
-**ABSOLUTELY NO TEXT OUTSIDE JSON.**"""
+}}}}
+Do not include any other fields in the valid RFC8259 compliant JSON. Don't add Notes at the end, only respond with valid JSON."""
 
 
 # ================================================================
@@ -529,16 +363,10 @@ RLJ_CONTENT_TEMPLATE = """What I Understood from {module_number} (2000 Words) \n
 
 
 # ================================================================
-# GROQ CALLER
+# LLM CALLER — OpenAI-compatible chat API (same interface as old Groq)
 # ================================================================
 def _call_groq(prompt: str, max_tokens: int = 2000) -> str:
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=[{"role": "user", "content": prompt}],
-        max_tokens=max_tokens,
-        temperature=0.3
-    )
-    return response.choices[0].message.content.strip()
+    return complete_chat(prompt, max_tokens=max_tokens)
 
 
 # ================================================================
@@ -645,7 +473,7 @@ Return ONLY a valid JSON object (no extra text, no markdown, no code fences):
 SYLLABUS:
 {syllabus_text}
 """
-    raw = _call_groq(prompt, max_tokens=1500)
+    raw = _call_groq(prompt, max_tokens=6000)
     raw = re.sub(r"^```(?:json)?\s*", "", raw)
     raw = re.sub(r"\s*```$", "", raw)
     return json.loads(raw.strip())
@@ -687,6 +515,121 @@ SYLLABUS:
     if isinstance(data, list):
         return [str(x).strip() for x in data if str(x).strip()]
     return []
+
+
+def _format_topics_comma(topics: list[str]) -> str:
+    """Comma-separated topic list for prompt prose."""
+    items = [str(t).strip().rstrip(".") for t in topics if str(t).strip()]
+    if not items:
+        return "the key topics for this module"
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        return f"{items[0]} and {items[1]}"
+    return ", ".join(items[:-1]) + ", and " + items[-1]
+
+
+def _format_topics_lowercase_comma(topics: list[str]) -> str:
+    return _format_topics_comma([t.lower() for t in topics])
+
+
+def _build_rj_reflection_dimensions(
+    module_name: str,
+    topics: list[str],
+    scope_keywords: list[str],
+) -> str:
+    topics_lower = _format_topics_lowercase_comma(topics)
+    kw_sample = ", ".join(k.lower() for k in scope_keywords[:4]) if scope_keywords else topics_lower
+    module_l = module_name.strip().lower()
+
+    return f"""Experience (Class Content)
+– Does the answer mention the topics covered ({topics_lower})?
+– Does it reflect correct awareness of what was taught?
+
+Feelings (Emotional Reactions)
+– Does the student express how they felt while learning {module_l} (confident, interested, challenged, curious)?
+– Does their emotional reaction connect with the learning process?
+
+Learning (Key Insights)
+– Does the student explain what they learned conceptually (e.g., {kw_sample})?
+– Do they mention deeper insights like why these concepts are useful for understanding {module_l}?
+
+Application (Practical Use)
+– Does the student explain how they plan to apply {module_l} concepts in real programs or situations?
+– Is the application realistic and clearly tied to the module topics?"""
+
+
+def _build_rj_module_concepts_encourage(
+    topics: list[str],
+    scope_keywords: list[str],
+) -> str:
+    picked: list[str] = []
+    for item in topics + scope_keywords:
+        label = str(item).strip().lower()
+        if label and label not in picked:
+            picked.append(label)
+        if len(picked) >= 6:
+            break
+    return ", ".join(picked) if picked else "the correct module concepts"
+
+
+def _build_rj_mismatch_examples(
+    subject: str,
+    module_number: str,
+    module_name: str,
+    topics: list[str],
+    syllabus_text: str | None = None,
+) -> str:
+    if syllabus_text:
+        names = list_syllabus_module_names(syllabus_text)
+        module_l = module_name.lower()
+        others = [
+            n.strip()
+            for n in names
+            if n.strip()
+            and module_l not in n.lower()
+            and n.lower() not in module_l
+        ]
+        if others:
+            return ", ".join(others[:7])
+
+    topics_inline = _format_topics_comma(topics)
+    prompt = f"""Course: {subject}
+Current module: {module_number}: {module_name}
+Topics: {topics_inline}
+
+List 5-7 concepts or topics from OTHER modules in this same course (NOT this module) that would indicate the student wrote about the wrong module.
+Return ONLY a lowercase comma-separated list, no quotes, no explanation."""
+    raw = _call_groq(prompt, max_tokens=100).strip().strip('"').strip("'")
+    return raw if raw and len(raw) < 250 else "topics from other modules in this course"
+
+
+def _build_rj_incorrect_understanding_example(
+    module_name: str,
+    topics: list[str],
+) -> str:
+    if topics:
+        first = str(topics[0]).strip().lower()
+        second = str(topics[1]).strip().lower() if len(topics) > 1 else "related concepts"
+        return f"confusing {first} with {second} or mixing them with unrelated module topics"
+    return f"misunderstanding core {module_name.strip().lower()} concepts"
+
+
+def _build_rj_feedback_hints(
+    module_number: str,
+    module_name: str,
+    topics: list[str],
+) -> tuple[str, str]:
+    topics_lower = _format_topics_lowercase_comma(topics[:3])
+    appreciation = (
+        f"Highlight strong points like clear understanding of {topics_lower}, "
+        f"meaningful emotional reflection, or practical examples tied to {module_name.lower()}."
+    )
+    improvement = (
+        f"Give one specific suggestion tied to {module_number}, such as demonstrating "
+        f"a practical example or describing how {module_name.lower()} concepts apply in real use."
+    )
+    return appreciation, improvement
 
 
 # ================================================================
@@ -812,6 +755,7 @@ def generate_journal_content(
     journal_type: str,
     template_doc_url: str | None = None,
     sample_solution_url: str | None = None,
+    syllabus_text: str | None = None,
 ) -> dict:
 
     # ── Pull all fields from extracted dict ─────────────────────────────────
@@ -862,7 +806,7 @@ def generate_journal_content(
     # ── Build content strings ────────────────────────────────────────────────
     rj_submission_url = template_doc_url or (
         "https://nxtwave-website-media-files.s3.ap-south-1.amazonaws.com/"
-        "placement-happenings/reflective+journal_1.docx?raw=true"
+        "placement-happenings/Reflective+Journal+Format.docx"
     )
     rlj_submission_url = template_doc_url or (
         "https://nxtwave-website-media-files.s3.ap-south-1.amazonaws.com/"
@@ -891,12 +835,37 @@ def generate_journal_content(
     )
 
     # ── Build RJ prompt ──────────────────────────────────────────────────────
+    topics_inline = _format_topics_comma(topics)
+    topics_guarantee = _format_topics_lowercase_comma(topics)
+    reflection_dimensions = _build_rj_reflection_dimensions(
+        module_name, topics, scope_keywords
+    )
+    mismatch_examples = _build_rj_mismatch_examples(
+        subject, module_number, module_name, topics, syllabus_text
+    )
+    module_concepts_encourage = _build_rj_module_concepts_encourage(
+        topics, scope_keywords
+    )
+    incorrect_understanding_example = _build_rj_incorrect_understanding_example(
+        module_name, topics
+    )
+    appreciation_hint, improvement_hint = _build_rj_feedback_hints(
+        module_number, module_name, topics
+    )
+
     rj_prompt = RJ_PROMPT_TEMPLATE.format(
         subject=subject,
         module_number=module_number,
         module_name=module_name,
-        topics_bullets=topics_bullets,
-        keywords_bullets=keywords_bullets
+        module_name_lower=module_name.strip().lower(),
+        topics_inline=topics_inline,
+        topics_guarantee=topics_guarantee,
+        mismatch_examples=mismatch_examples,
+        module_concepts_encourage=module_concepts_encourage,
+        reflection_dimensions=reflection_dimensions,
+        incorrect_understanding_example=incorrect_understanding_example,
+        appreciation_hint=appreciation_hint,
+        improvement_hint=improvement_hint,
     )
 
     # ── VALIDATE — crash before Groq call if anything is missing ────────────

@@ -10,6 +10,7 @@ from ai_agent import (
     extract_module_data,
     list_syllabus_module_names,
 )
+from llm_client import parse_llm_json
 
 DEFAULT_ASSIGNMENT_TEMPLATE_URL = (
     "https://nxtwave-website-media-files.s3.ap-south-1.amazonaws.com/"
@@ -21,140 +22,128 @@ _COUNT_WORDS = {
     6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten",
 }
 
-ASSIGNMENT_PROMPT_TEMPLATE = """You are an experienced {subject} course instructor evaluating a student's assignment submission (PDF text). Assess whether the student's answers show genuine understanding based on **intended meaning**, not word matching.
+# Fixed blocks — concatenated as-is (NOT passed through .format()).
+# Use single braces here so the portal sees {project_text} / { ... } JSON.
+# (Double braces are only for strings that go through Python .format().)
+ASSIGNMENT_PROMPT_REQUIRED_DETAILS = """**Required Details:**
+Project_text: {project_text}
+actual answer: {actual_answer}
+User answer: {user_answer}"""
 
-**Required Details:**
-Project_text: {{project_text}}
-actual answer: {{actual_answer}}
-User answer: {{user_answer}}
+ASSIGNMENT_PROMPT_OUTPUT_FORMAT = """### Output Format:
 
----
+Provide your response in the following valid JSON format:
+{
+  "similarity_percentage": _,
+  "appreciation_feedback": _,
+  "improvement_feedback": _
+}
+Do not include any other fields or additional text."""
+
+ASSIGNMENT_PROMPT_PREFIX = """You are an experienced {subject} course instructor evaluating a student's reflective response for a specific assignment in the course. Each assignment explores distinct concepts, and you must assess whether the student's answers show genuine understanding, emotional engagement, and learning insight — based on the intended meaning, not just matching words."""
+
+ASSIGNMENT_PROMPT_MIDDLE = """---
 
 ### Evaluation Context:
 
-The current evaluation is for **{assessment_title}**.
+The current evaluation is for the subject **{assessment_title}**.
 
-This assignment covers the following {question_count} questions:
+This assignment covers the following key questions and concepts:
 
 {questions_numbered}
 
-The student submission must meaningfully relate to **{assignment_theme}**.
+You must use this module context to interpret what the student was reflecting on. Their reflection should meaningfully relate to **{assignment_theme}**.
 
 ---
 
-### What each field means:
+### Module Context:
 
-* **project_text** — the assignment questions (what the student was asked).
-* **actual_answer** — the model/reference solution (what a complete correct submission looks like).
-* **user_answer** — the student's submitted PDF text (what you are scoring).
-
----
-
-### MANDATORY PRE-SCORING STEPS (follow in this exact order):
-
-**Step 1 — Module alignment**
-Check whether user_answer is primarily about **{assignment_theme}**.
-If it mainly discusses a different module (for example: {mismatch_examples}) → assign **0** and stop.
-
-**Step 2 — Question count**
-Read project_text and list all {question_count} required questions.
-Count how many questions have a **meaningful, substantive answer** in user_answer (not just a heading or one vague sentence).
-Record: questions_answered = ___ out of {question_count}.
-
-**Step 3 — Per-question quality**
-For each answered question, compare user_answer against actual_answer for that question:
-* Is the core concept correct?
-* Is the depth reasonable (not empty or off-topic)?
-* Are there factual errors?
-
-**Step 4 — Compute score**
-Use questions_answered and quality from Steps 2–3. Each question is worth about **{points_per_question} points**.
-Base score ≈ questions_answered × {points_per_question}.
-Adjust up or down within that range for depth, accuracy, and clarity.
-Use any integer from 0 to 100.
+{module_context}
 
 ---
 
 ### Evaluation Purpose:
 
-Compare the **semantic meaning** of user_answer against actual_answer for **{assignment_theme}**.
-Different wording is fine if the meaning, concepts, and coverage match.
+Your goal is to evaluate how semantically similar the student's reflection (user_answer) is to the ideal reflection (actual_answer) for the given assignment (project_text). Both answers might use different phrasing, vocabulary, or sentence structure — but you must compare the depth of meaning, intent, and understanding.
+
+In addition to analyzing the project_text, actual_answer, and user_answer, you must also reference the **Module Context section** above to ensure the student's reflection meaningfully aligns with the topics, learning objectives, and key concepts defined for this module.
+
+Assign a **similarity score (1–100)** that reflects how well the student's answer aligns conceptually with both the expected reflection and the specified module context, even if the wording differs.
 
 ---
 
 ### IMPORTANT GUARANTEE RULE:
 
-If user_answer covers **all {question_count} questions** with correct concepts aligned to actual_answer and **{assignment_theme}**, with no factual errors → assign **100**.
+If the student's reflection fully covers the correct topics of **{assignment_theme}**, includes all {question_count} Questions, and contains **NO conceptual mistakes**, then you **MUST assign 100 without any deductions**.
 
 ---
 
 ### ADDITIONAL OVERRIDE RULES:
 
-* Do NOT penalize a "Conclusion" section.
-* Accurate meaning aligned with {assignment_theme} must NOT be penalized for different phrasing.
-* Only reduce below 100 for real gaps, errors, missing questions, or wrong module.
+* Do NOT penalize the presence of a "Conclusion" section.
+* If the student's meaning is accurate and clearly aligned with {assignment_theme}, phrasing differences must NOT lower the score.
+* If the student's reflection is complete, structured, accurate, and **all {question_count} questions are substantively answered**, similarity score must be 100.
+* Only assign less than 100 when one or more questions are missing, weak, blank, off-topic, or contain factual errors.
+* Never give 100 if any of the {question_count} required questions is unanswered.
 
 ---
 
-### Module Mismatch Rule:
+### Important Module Alignment Rule:
 
-If user_answer is primarily about a different assignment topic (not **{assignment_theme}**) → **score = 0**, even if well written.
-State clearly in improvement_feedback that the submission does not match **{assignment_theme}**.
+Before assigning the score, check if the user_answer reflects content from a different module (for example: {mismatch_examples}). If the reflection primarily discusses unrelated topics not included in **{assignment_theme}**, it should be considered a module mismatch.
+
+Assign a score of **0**, even if the reflection is well written. Clearly state in the feedback that the reflection does not match the intended **{assignment_theme}** content, and encourage the student to focus on correct {assignment_theme} future reflections.
 
 ---
 
 ### Reflection Evaluation Dimensions:
 
+Evaluate the student's answer using the key reflection areas, checking for meaning and conceptual completeness:
+
 {questions_numbered}
+
+---
+
+### How to count answered questions (do this BEFORE scoring):
+
+For each of the {question_count} required questions above, check user_answer:
+* **Answered = yes** only if there is a dedicated answer for that question (numbered section or clear heading) with meaningful on-topic content (not blank, not just the question repeated, not one vague sentence).
+* **Answered = no** if missing, blank, off-topic, or only mentioned in passing inside another answer.
+
+`questions_answered` = number of questions marked yes (0 to {question_count}).
+
+Empty / whitespace-only / "N/A" / headers-only user_answer → questions_answered = 0 → score = 0.
 
 ---
 
 ### Scoring and Logic:
 
-**0% Rule**
-Module mismatch OR no relevant content → score = 0.
+**Module Mismatch Rule**
+If the reflection discusses another module ({mismatch_examples}) → score = **0**
+
+**0% Correct Solution Rule**
+If the student intentionally provides a 0% correct reflection (explicitly stating they learned nothing, understood nothing, applied nothing) OR presents no concepts related to **{assignment_theme}**, OR questions_answered = 0 → score = **0**
 
 **100% Guarantee Rule**
-All {question_count} questions answered correctly per actual_answer → score = 100.
-
-**Coverage-based scoring (primary rule)**
-
-* {question_count} questions answered well → ~100
-* {question_count_minus_1} questions answered well → ~{score_80}
-* {question_count_minus_2} questions answered well → ~{score_60}
-* {question_count_minus_3} questions answered well → ~{score_40}
-* 1 question answered well → ~{score_20}
-* 0 questions answered → 0
-
-**Continuous Scoring Rule (0–100)**
-
-* You MAY use values between the bands (e.g. 35, 47, 73, 86) when quality is between two coverage levels.
-* Do NOT give 100 unless all {question_count} questions are substantively answered.
-* Do NOT give 0 unless module mismatch or completely irrelevant.
+If all **{assignment_theme}** topics + all {question_count} Questions answered + no mistakes → score = **100**.
+If all {question_count} Questions are NOT answered, strictly follow the fixed scores below based on questions_answered.
 
 {partial_score_rules}
+
+**Incorrect Understanding Rule**
+If the student's reflection clearly indicates fundamental misunderstanding of **{assignment_theme}** (not merely incomplete) → score = **0**
 
 ---
 
 ### Feedback Guidelines:
 
 **appreciation_feedback:**
-Name specific strengths tied to **{assignment_theme}** and which questions were answered well.
+Acknowledge specific strong points — correct technical understanding of a process, method, application, or principle clearly tied to **{assignment_theme}**.
 
 **improvement_feedback:**
-Name which question numbers were missing or weak. For module mismatch, say the topic does not match **{assignment_theme}**.
+Give one specific suggestion tied to **{assignment_theme}**, explicitly name which questions were not addressed. If there was a module mismatch, state that clearly here instead.
 
----
-
-### Output Format:
-
-Provide your response in the following valid JSON format:
-{{
-  "similarity_percentage": _,
-  "appreciation_feedback": _,
-  "improvement_feedback": _
-}}
-Do not include any other fields or additional text."""
+---"""
 
 ASSIGNMENT_LR_CONTENT_TEMPLATE = """What I Understood from Assignment {assignment_number} (2000 Words)
 <br>
@@ -187,9 +176,10 @@ def required_module_weeks(assignment_numbers: list[int]) -> list[int]:
 
 
 def _parse_json_response(raw: str) -> dict:
-    raw = re.sub(r"^```(?:json)?\s*", "", raw.strip())
-    raw = re.sub(r"\s*```$", "", raw)
-    return json.loads(raw.strip())
+    data = parse_llm_json(raw, "Assignment document parse")
+    if not isinstance(data, dict):
+        raise ValueError("Assignment parse expected a JSON object")
+    return data
 
 
 def parse_assignment_documents(
@@ -249,12 +239,23 @@ If an assignment is labeled "Assessment 3" treat it as assignment 3.
         items = _best_question_items(block["questions"], raw_section)
         if items:
             block["questions"] = _rebuild_questions_text(items)
+        marker_count = max(
+            _count_numbered_question_markers(raw_section),
+            _count_numbered_question_markers(block["questions"]),
+        )
+        parsed_count = len(_extract_question_items(block["questions"]))
         if len(block["questions"]) < 20:
             raise ValueError(f"Assignment {n}: questions text too short or missing")
-        if len(items) < _count_numbered_question_markers(raw_section) and _count_numbered_question_markers(raw_section) >= 2:
+        if marker_count >= 2 and parsed_count < marker_count:
             raise ValueError(
-                f"Assignment {n}: expected {_count_numbered_question_markers(raw_section)} "
-                f"questions but parsed {len(items)}. Check question numbering in the PDF."
+                f"Assignment {n}: expected {marker_count} questions but parsed "
+                f"{parsed_count}. Check question numbering in the questions PDF/DOCX."
+            )
+        # Prefer marker count when slightly higher (PDF merge) — pad note into questions text
+        if marker_count > parsed_count >= 1:
+            block["questions"] = (
+                block["questions"].rstrip()
+                + f"\n\n[Evaluator note: {marker_count} numbered questions expected.]"
             )
         if len(block["reference_answers"]) < 20:
             raise ValueError(f"Assignment {n}: reference answers too short or missing")
@@ -746,37 +747,190 @@ def _resolve_assignment_theme(
     return _build_assignment_theme(extracted, questions_text)
 
 
-def _build_partial_score_rules(question_count: int) -> str:
-    """Fixed score bands when exact question-count coverage is clear."""
+# Non-overlapping bands for 5-question assignments (low, high, anchor).
+# Gaps between bands prevent 3/5 and 4/5 from receiving the same score.
+_FIVE_QUESTION_BANDS: dict[int, tuple[int, int, int]] = {
+    5: (95, 100, 100),
+    4: (75, 85, 80),
+    3: (55, 65, 60),
+    2: (35, 45, 40),
+    1: (15, 25, 20),
+    0: (0, 0, 0),
+}
+
+
+def _build_scoring_formula(question_count: int) -> str:
+    """Deterministic base score from questions answered."""
     if question_count == 5:
-        return """**20% Rule** — Only 1 of 5 questions answered with meaningful content → score **20**.
+        return """```
+base_score = questions_answered × 20
+similarity_percentage = base_score
+```
 
-**40% Rule** — Only 2 of 5 questions answered → score **40**.
+| questions_answered | base_score | final score |
+|--------------------|------------|-------------|
+| 5 | **100** | **100** |
+| 4 | **80** | **80** |
+| 3 | **60** | **60** |
+| 2 | **40** | **40** |
+| 1 | **20** | **20** |
+| 0 | **0** | **0** |
 
-**60% Rule** — Only 3 of 5 questions answered → score **60**.
+**Examples:** 4 answer blocks → **80** (not 60). 2 answer blocks → **40** (not 60)."""
+    step = max(100 // question_count, 1)
+    lines = [
+        f"```\nbase_score = questions_answered × {step}\n"
+        f"similarity_percentage = base_score (then ±5 for quality)\n```\n",
+        "| questions_answered | base_score |",
+        "|--------------------|------------|",
+    ]
+    for answered in range(question_count, -1, -1):
+        base = min(100, answered * step)
+        lines.append(f"| {answered} | **{base}** |")
+    return "\n".join(lines)
 
-**80% Rule** — Only 4 of 5 questions answered → score **80**.
 
-Use intermediate scores (e.g. 35, 55, 75) when answers are partial or weak within a band."""
-    step = 100 // max(question_count, 1)
-    rules: list[str] = []
-    for i in range(1, question_count):
-        pct = step * i
-        q_word = _question_count_word(i)
-        q_label = "question" if i == 1 else "questions"
-        rules.append(
-            f"**{pct}% Rule** — Only {q_word} {q_label} answered with meaningful content "
-            f"→ score **{pct}**."
-        )
-    rules.append(
-        "Use intermediate scores when answers are partial or weak within a band."
+def _build_forbidden_scores(question_count: int) -> str:
+    """Explicit wrong scores the model keeps assigning."""
+    if question_count != 5:
+        return ""
+    return """### Forbidden scores (do NOT assign these):
+
+| questions_answered | WRONG scores (forbidden) |
+|--------------------|--------------------------|
+| 4/5 | **60**, 65, 70, 55, 100 |
+| 3/5 | **80**, 85, 75, 100 |
+| 2/5 | **60**, 80, 55, 100 |
+| 1/5 | **40**, **60**, 80, 100 |
+
+**Rule:** Use exact mapping only: 5→100, 4→80, 3→60, 2→40, 1→20, 0→0."""
+
+
+def _build_hard_cap_table(question_count: int) -> str:
+    """Explicit min/max scores — bands must not overlap across question counts."""
+    lines = [
+        "| questions_answered | MIN | TARGET (anchor) | MAX | FORBIDDEN |",
+        "|--------------------|-----|-----------------|-----|-----------|",
+    ]
+    for answered in range(question_count, -1, -1):
+        low, high, anchor = _score_band(answered, question_count)
+        if answered <= 0:
+            lines.append(f"| 0 of {question_count} | 0 | 0 | 0 | 1–100 |")
+            continue
+        if answered == question_count:
+            lines.append(f"| {answered} of {question_count} | {low} | {anchor} | 100 | below {low} |")
+        else:
+            forbidden_parts = []
+            if low > 0:
+                forbidden_parts.append(f"below {low}")
+            if high < 100:
+                forbidden_parts.append(f"above {high}")
+            forbidden = ", ".join(forbidden_parts) if forbidden_parts else "—"
+            lines.append(
+                f"| {answered} of {question_count} | **{low}** | **{anchor}** | **{high}** | {forbidden} |"
+            )
+    lines.append("")
+    lines.append(
+        "**Discrimination rule:** Scores for different `questions_answered` counts must fall in "
+        "**different non-overlapping bands**. Example: 3/5 and 4/5 cannot both receive 65."
     )
-    return "\n\n".join(rules)
+    return "\n".join(lines)
+
+
+def _score_band(answered: int, question_count: int) -> tuple[int, int, int]:
+    """Return (low, high, anchor) for questions answered."""
+    if answered <= 0:
+        return (0, 0, 0)
+    if question_count == 5:
+        return _FIVE_QUESTION_BANDS.get(answered, (0, 0, 0))
+    anchor = min(100, round(answered * 100 / question_count))
+    if answered == question_count:
+        return (95, 100, 100)
+    step = max(100 // question_count, 15)
+    low = max(1, anchor - step // 2)
+    high = min(anchor + step // 2, 100 - (question_count - answered) * 5)
+    return (low, high, anchor)
+
+
+def _build_scoring_matrix(question_count: int) -> str:
+    """Score bands with explicit MIN and MAX — no overlap between counts."""
+    lines = [
+        "| Substantively answered | Allowed range (MIN–MAX) | Anchor |",
+        "|------------------------|-------------------------|--------|",
+    ]
+    for answered in range(question_count, 0, -1):
+        low, high, anchor = _score_band(answered, question_count)
+        if low == high:
+            band = str(anchor)
+        else:
+            band = f"{low}–{high}"
+        lines.append(f"| {answered} of {question_count} | **{band}** | {anchor} |")
+    lines.append(f"| 0 of {question_count} OR module mismatch | **0** | 0 |")
+    lines.append("")
+    lines.append(
+        "**How to pick inside a band:** strong answers → upper third; moderate → near anchor; "
+        "weak → lower third. Score **must be ≥ MIN and ≤ MAX** for that row."
+    )
+    return "\n".join(lines)
+
+
+def _build_edge_cases() -> str:
+    return """### Edge cases (apply before final score):
+
+| Situation | similarity_percentage |
+|-----------|----------------------|
+| user_answer is empty, blank, whitespace only, or "N/A" | **0** |
+| Only template headers / student name filled — no reflection content | **0** |
+| Only question numbers or headings copied with no answers | **0** |
+| Student explicitly states they learned or understood nothing | **0** |
+| Wrong module / unrelated topic (module mismatch) | **0** |
+| Gibberish, random text, or completely off-topic content | **0** |
+| All {question_count} questions attempted but every answer is factually wrong | **1–15** |
+| One question answered weakly (rest blank) | **10–25** |
+| Mixed: some strong, some missing — use questions_answered band, adjust for quality |
+
+If multiple edge cases apply, use the **lowest** appropriate score."""
+
+
+def _build_partial_score_rules(question_count: int) -> str:
+    """Fixed percentage rules matching the proven portal prompt style."""
+    step = max(100 // max(question_count, 1), 1)
+    lines = [
+        "**Fixed score by questions answered (use EXACTLY these values):**\n"
+    ]
+    for answered in range(1, question_count):
+        pct = min(100, answered * step)
+        q_word = _question_count_word(answered)
+        q_label = "Question" if answered == 1 else "Questions"
+        lines.append(
+            f"**{pct}% Correct Solution Rule**\n"
+            f" - If only **{q_word}** reflection {q_label} answered "
+            f"(questions_answered = {answered}) OR the reflection covers only about "
+            f"{pct}% of **module concepts** → Assign a fixed score of **{pct}**.\n"
+        )
+    lines.append(
+        f"**Reminder:** questions_answered = {question_count} and no mistakes -> **100**. "
+        f"questions_answered = 0 or module mismatch -> **0**. "
+        f"Do not invent in-between scores like 50, 70, or 90."
+    )
+    return "\n".join(lines)
+
+
+def _build_score_lookup(question_count: int) -> str:
+    """Exact answered → score lines for the simplified prompt."""
+    step = max(100 // max(question_count, 1), 1)
+    lines = []
+    for answered in range(question_count, -1, -1):
+        score = 100 if answered == question_count else min(100, answered * step)
+        lines.append(f"* {answered}/{question_count} answered -> **{score}**")
+    return "\n".join(lines)
 
 
 def _count_questions(questions_text: str) -> int:
     items = _extract_question_items(questions_text)
-    return max(len(items), 1)
+    markers = _count_numbered_question_markers(questions_text)
+    # Prefer the larger count so a dropped merge cannot silently reduce total from 5→4
+    return max(len(items), markers, 1)
 
 
 
@@ -796,6 +950,20 @@ _OTHER_MODULE_HINTS = [
     "modern Indian scientists",
     "traditional crafts and folk art",
 ]
+
+
+def _build_module_context(extracted: dict) -> str:
+    """Syllabus/module text the evaluator must align against."""
+    blocks: list[str] = []
+    for key in ("module_a", "module_b"):
+        mod = extracted.get(key) or {}
+        name = str(mod.get("module_name") or "").strip()
+        number = str(mod.get("module_number") or "").strip()
+        raw = str(mod.get("module_raw_text") or "").strip()
+        header = " — ".join(p for p in (number, name) if p) or "Module"
+        body = raw[:2500] if raw else "(No module text available)"
+        blocks.append(f"**{header}**\n{body}")
+    return "\n\n".join(blocks) if blocks else "(No module context available)"
 
 
 def _mismatch_module_examples(
@@ -850,30 +1018,35 @@ def generate_assignment_content(
 
     assignment_theme = _resolve_assignment_theme(extracted, questions, topics_covered)
     assessment_title = f"{subject} – Assessment {n}: {assignment_theme}"
-    questions_numbered = _format_questions_short_for_prompt(questions)
-    partial_score_rules = _build_partial_score_rules(question_count)
-    points_per_question = 100 // max(question_count, 1)
+    questions_numbered = _format_questions_numbered_for_prompt(questions)
+    items = _extract_question_items(questions)
+    markers = _count_numbered_question_markers(questions)
+    question_count = max(len(items), markers, 1)
+    question_count_word = _question_count_word(question_count)
+    if not items and markers >= 1:
+        questions_numbered = _format_questions_list(questions)
 
-    prompt = ASSIGNMENT_PROMPT_TEMPLATE.format(
-        subject=subject,
+    partial_score_rules = _build_partial_score_rules(question_count)
+
+    middle = ASSIGNMENT_PROMPT_MIDDLE.format(
         assessment_title=assessment_title,
         assignment_theme=assignment_theme,
         questions_numbered=questions_numbered,
         question_count=question_count,
-        question_count_word=question_count_word,
-        points_per_question=points_per_question,
-        question_count_minus_1=max(question_count - 1, 0),
-        question_count_minus_2=max(question_count - 2, 0),
-        question_count_minus_3=max(question_count - 3, 0),
-        score_80=points_per_question * max(question_count - 1, 0),
-        score_60=points_per_question * max(question_count - 2, 0),
-        score_40=points_per_question * max(question_count - 3, 0),
-        score_20=points_per_question,
+        module_context=_build_module_context(extracted),
         mismatch_examples=_mismatch_module_examples(
             assignment_theme,
             extracted.get("other_module_names"),
         ),
         partial_score_rules=partial_score_rules,
+    )
+    prompt = "\n\n".join(
+        [
+            ASSIGNMENT_PROMPT_PREFIX.format(subject=subject),
+            ASSIGNMENT_PROMPT_REQUIRED_DETAILS,
+            middle,
+            ASSIGNMENT_PROMPT_OUTPUT_FORMAT,
+        ]
     )
     _validate_prompt(prompt, "ASSIGNMENT_PROMPT")
 

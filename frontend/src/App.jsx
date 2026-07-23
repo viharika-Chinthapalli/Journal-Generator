@@ -787,6 +787,24 @@ export default function App() {
                     <a href={sheetLink.url} target="_blank" rel="noopener noreferrer" className="link">
                       Open {sheetLink.title}
                     </a>
+                    {!showPortalModal && !portalMessage && (
+                      <div style={{ marginTop: 12 }}>
+                        <button
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            setPortalError("");
+                            setShowPortalModal(true);
+                          }}
+                          disabled={portalLoading}
+                          type="button"
+                        >
+                          Load to learning portal
+                        </button>
+                      </div>
+                    )}
+                    {portalMessage && (
+                      <p style={{ marginTop: 10, marginBottom: 0 }}>{portalMessage}</p>
+                    )}
                   </div>
                 )}
 
@@ -828,8 +846,8 @@ export default function App() {
       </div>
 
       {showPortalModal && sheetLink && (
-        <div className="modal-overlay" onClick={closePortalModal}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog">
+        <div className="modal-overlay">
+          <div className="modal-card" role="dialog" aria-modal="true">
             <h2 className="modal-title">Load to learning portal?</h2>
             <p className="modal-text">
               Google Sheet <strong>{sheetLink.title}</strong> was created and shared with the

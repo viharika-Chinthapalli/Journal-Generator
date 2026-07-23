@@ -131,6 +131,7 @@ def _generate_week_file(
         journal_type,
         template_doc_url=template_doc_url,
         sample_solution_url=sample_solution_url,
+        syllabus_text=syllabus_text,
     )
 
     validate_content(content, journal_type)
