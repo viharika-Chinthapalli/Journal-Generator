@@ -351,7 +351,7 @@ Don't add Notes at the end, only respond with valid json."""
 # ================================================================
 RJ_CONTENT_TEMPLATE = """\nWhat I Understood from {module_number} (2000 Words)\n<br>\n\n**Topics Covered**:\n{topics_covered}
 
-**Journal Entry Guidelines**:\n\n1. **Experience (Class Content)**\n\n → Briefly describe the topics or concepts discussed during the class.\n\n2. **Feelings (Emotional Reactions)**\n\n → Share your emotional reactions and thoughts during the class.\n → How did you feel while learning this theory?\n → Did the class evoke specific emotions or questions?\n\n3. **Learning (Key Insights)**\n\n → Reflect on what you learned from the class.\n → Highlight the key insights or fundamental concepts you gained from the class.\n\n4. **Application (Practical Use)**\n\n → Describe how you plan to apply the theory you've learned in real-life situations or in your academic/career endeavors.\n → Explain the practical utility of this theory.\n\n> **Submission format:**\n> **[Download Submission Format (.docx)]({submission_template_url})**\n\n> **Sample Solution Format**\n> [Sample Solution]({sample_solution_url})\n\n#### **Instructions**\n\n* **Do not remove or alter the college logo, header, or table format** in the document.\n* **Enter only your personal details** (Name, Registration Number, Class, Section, Term, Year, Subject Name, and Assessment Name) in the table provided.\n* **Do not modify the template structure or alignment.**\n* Write your responses **only under the respective section headings:**\n\n * Experience (Class Reflection)\n * Feelings (Emotional Reactions)\n * Learning (Key Insights)\n * Application (Practical Use)\n* Once you have completed the document, convert it to PDF format (.pdf) before submission.\n* **Save the file** with the naming format:\n `StudentName_RegistrationNumber_ReflectiveJournal.pdf`\n* Submit only the PDF file.\n"""
+**Journal Entry Guidelines**:\n\n1. **Experience (Class Content)**\n\n → Briefly describe the topics or concepts discussed during the class.\n\n2. **Feelings (Emotional Reactions)**\n\n → Share your emotional reactions and thoughts during the class.\n → How did you feel while learning this theory?\n → Did the class evoke specific emotions or questions?\n\n3. **Learning (Key Insights)**\n\n → Reflect on what you learned from the class.\n → Highlight the key insights or fundamental concepts you gained from the class.\n\n4. **Application (Practical Use)**\n\n → Describe how you plan to apply the theory you've learned in real-life situations or in your academic/career endeavors.\n → Explain the practical utility of this theory.\n\n> **Submission format:**\n> **[Download Submission Format (.docx)]({submission_template_url})**\n{sample_solution_block}#### **Instructions**\n\n* **Do not remove or alter the college logo, header, or table format** in the document.\n* **Enter only your personal details** (Name, Registration Number, Class, Section, Term, Year, Subject Name, and Assessment Name) in the table provided.\n* **Do not modify the template structure or alignment.**\n* Write your responses **only under the respective section headings:**\n\n * Experience (Class Reflection)\n * Feelings (Emotional Reactions)\n * Learning (Key Insights)\n * Application (Practical Use)\n* Once you have completed the document, convert it to PDF format (.pdf) before submission.\n* **Save the file** with the naming format:\n `StudentName_RegistrationNumber_ReflectiveJournal.pdf`\n* Submit only the PDF file.\n"""
 
 
 # ================================================================
@@ -359,7 +359,15 @@ RJ_CONTENT_TEMPLATE = """\nWhat I Understood from {module_number} (2000 Words)\n
 # ================================================================
 RLJ_CONTENT_TEMPLATE = """What I Understood from {module_number} (2000 Words) \n<br>\n**Topics Covered**:\n{topics_covered}
 
-**Journal Entry Guidelines**:\n\n1. **Concrete Experience (4 Marks)**\n\n → What key concepts did you learn?\n → What tasks did you complete in the lab?\n\n2. **Reflective Observation (4 Marks)**\n\n → How did you feel while learning these concepts?\n → What challenges did you face in the lab?\n\n3. **Abstract Conceptualization (7 Marks)**\n\n → Explain all the topics covered in the class in detail\n\n4. **Active Experimentation (4 Marks)**\n\n → Explain in detail about Lab Experiments\n\n5. **Conclusion (1 Mark)**\n\n → What are your key takeaways from this module?\n\n> **Submission format:**\n> **[Download Submission Format (.docx)]({submission_template_url})**\n\n> **Sample Solution Format**\n> [Sample Solution]({sample_solution_url})\n\n#### **Instructions**\n\n* **Do not remove or alter the college logo, header, or table format** in the document.\n\n* **Enter only your personal details** (Name, Registration Number, Class, Section, Term, Year, Subject Name, and Assessment Name) in the table provided.\n\n* **Do not modify the template structure or alignment.**\n\n* Write your responses **only under the respective section headings:**\n\n * Concrete Experience (4 Marks)\n * Reflective Observation (4 Marks)\n * Abstract Conceptualization (7 Marks)\n * Active Experimentation (4 Marks)\n * Conclusion (1 Mark)\n\n* Once you have completed the document, convert it to PDF format (.pdf) before submission.\n\n* **Save the file** with the naming format:\n `StudentName_RegistrationNumber_ReflectiveLabJournal.pdf`\n* Submit only the PDF file."""
+**Journal Entry Guidelines**:\n\n1. **Concrete Experience (4 Marks)**\n\n → What key concepts did you learn?\n → What tasks did you complete in the lab?\n\n2. **Reflective Observation (4 Marks)**\n\n → How did you feel while learning these concepts?\n → What challenges did you face in the lab?\n\n3. **Abstract Conceptualization (7 Marks)**\n\n → Explain all the topics covered in the class in detail\n\n4. **Active Experimentation (4 Marks)**\n\n → Explain in detail about Lab Experiments\n\n5. **Conclusion (1 Mark)**\n\n → What are your key takeaways from this module?\n\n> **Submission format:**\n> **[Download Submission Format (.docx)]({submission_template_url})**\n{sample_solution_block}#### **Instructions**\n\n* **Do not remove or alter the college logo, header, or table format** in the document.\n\n* **Enter only your personal details** (Name, Registration Number, Class, Section, Term, Year, Subject Name, and Assessment Name) in the table provided.\n\n* **Do not modify the template structure or alignment.**\n\n* Write your responses **only under the respective section headings:**\n\n * Concrete Experience (4 Marks)\n * Reflective Observation (4 Marks)\n * Abstract Conceptualization (7 Marks)\n * Active Experimentation (4 Marks)\n * Conclusion (1 Mark)\n\n* Once you have completed the document, convert it to PDF format (.pdf) before submission.\n\n* **Save the file** with the naming format:\n `StudentName_RegistrationNumber_ReflectiveLabJournal.pdf`\n* Submit only the PDF file."""
+
+
+def _sample_solution_block(sample_solution_url: str | None) -> str:
+    """Include Sample Solution link only when a URL is provided."""
+    if not sample_solution_url or not sample_solution_url.strip():
+        return "\n"
+    url = sample_solution_url.strip()
+    return f"\n> **Sample Solution Format**\n> [Sample Solution]({url})\n\n"
 
 
 # ================================================================
@@ -812,26 +820,19 @@ def generate_journal_content(
         "https://nxtwave-website-media-files.s3.ap-south-1.amazonaws.com/"
         "placement-happenings/ReflectiveLabJournalFormat.docx"
     )
-    rj_sample_url = sample_solution_url or (
-        "https://docs.google.com/document/d/1r5L3yTBdaMfKjiJwWvSp9UP7UoyBmzVVvQ-8mTWYu2s/edit?usp=sharing"
-    )
-    rlj_sample_url = sample_solution_url or (
-        "https://nkb-backend-ccbp-media-static.s3-ap-south-1.amazonaws.com/"
-        "ccbp_beta/media/content_loading/uploads/"
-        "81ccdc66-a2d0-4ec5-873e-042e7ec3387b_Sample%20Solution%20Format.docx"
-    )
+    sample_block = _sample_solution_block(sample_solution_url)
 
     rj_content = RJ_CONTENT_TEMPLATE.format(
         module_number=module_number,
         topics_covered=rj_topics_covered_md,
         submission_template_url=rj_submission_url,
-        sample_solution_url=rj_sample_url,
+        sample_solution_block=sample_block,
     )
     rlj_content = RLJ_CONTENT_TEMPLATE.format(
         module_number=module_number,
         topics_covered=rlj_topics_covered_md,
         submission_template_url=rlj_submission_url,
-        sample_solution_url=rlj_sample_url,
+        sample_solution_block=sample_block,
     )
 
     # ── Build RJ prompt ──────────────────────────────────────────────────────

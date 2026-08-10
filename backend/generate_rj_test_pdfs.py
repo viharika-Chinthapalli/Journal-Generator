@@ -36,7 +36,14 @@ def _topics_phrase(topics: list[str]) -> str:
     return ", ".join(topics[:-1]) + ", and " + topics[-1]
 
 
+def _topic_bullets(topics: list[str]) -> str:
+    if not topics:
+        return "the main concepts taught in class"
+    return "; ".join(topics)
+
+
 def _build_sections(module_name: str, topics: list[str]) -> dict[str, str]:
+    """Standard concise reflection used for model answer and 100% sample."""
     phrase = _topics_phrase(topics)
     short_phrase = _topics_phrase(topics[:3])
     return {
@@ -61,6 +68,62 @@ def _build_sections(module_name: str, topics: list[str]) -> dict[str, str]:
         ),
         "conclusion": (
             f"This module strengthened my understanding of {module_name} and prepared me for later topics."
+        ),
+    }
+
+
+def _build_lengthy_sections(module_name: str, topics: list[str]) -> dict[str, str]:
+    """Elaborative full reflection for the extra 100% lengthy sample."""
+    phrase = _topics_phrase(topics)
+    short_phrase = _topics_phrase(topics[:3])
+    first = topics[0] if topics else "the core idea"
+    second = topics[1] if len(topics) > 1 else "related concepts"
+    third = topics[2] if len(topics) > 2 else first
+    detail = _topic_bullets(topics)
+
+    return {
+        "experience": (
+            f"In this module on {module_name}, the instructor explained the topics in a structured way "
+            f"and connected each idea with classroom examples. We covered {phrase}. The class started with "
+            f"basic definitions and then moved into worked examples so we could see how each concept is used "
+            f"in practice.\n\n"
+            f"During the sessions we discussed {detail}. The instructor asked us to compare related ideas, "
+            f"especially how {first} connects with {second}. We also reviewed common mistakes students make "
+            f"when applying these concepts and corrected sample problems on the board. Group discussion helped "
+            f"clarify borderline cases and made the theory feel concrete rather than abstract."
+        ),
+        "feelings": (
+            f"At the beginning of {module_name} I felt a little overwhelmed because several new terms appeared "
+            f"together. Concepts such as {first} and {second} seemed similar at first, and I was unsure how to "
+            f"choose the right approach for a given problem. After solving practice questions and following the "
+            f"classroom walkthroughs, I started feeling more confident and curious.\n\n"
+            f"I felt challenged when the examples became longer, but also motivated when I could finally explain "
+            f"{third} in my own words. The emotional journey moved from confusion to clarity, and that made me "
+            f"more interested in revising the notes carefully before the next module."
+        ),
+        "learning": (
+            f"I learned that {module_name} is built around {phrase}. Understanding {first} helped me interpret "
+            f"the rest of the module more clearly. I also learned why {second} matters: it is not only a "
+            f"definition, but a practical tool for solving problems correctly and avoiding incorrect assumptions.\n\n"
+            f"Another key insight is how the topics support one another. For example, once {first} is clear, "
+            f"applying {third} becomes much easier. I now understand the purpose of each concept, the conditions "
+            f"under which it applies, and how to check whether a solution is valid. This deeper conceptual "
+            f"understanding is more important than memorizing formulas or steps without meaning."
+        ),
+        "application": (
+            f"I can apply {short_phrase} in academic assignments, lab work, and real-world problem scenarios "
+            f"related to {module_name}. For example, when I face a new problem I would first identify whether "
+            f"{first} is relevant, then use {second} to structure the solution, and finally verify the result "
+            f"using the remaining module ideas.\n\n"
+            f"In projects or practical exercises I would document assumptions, choose the appropriate method, "
+            f"and explain why that method fits the situation. This habit should reduce mistakes, improve "
+            f"clarity, and help me communicate technical decisions to teammates or evaluators."
+        ),
+        "conclusion": (
+            f"Overall, {module_name} strengthened my conceptual understanding of {short_phrase} and improved "
+            f"my confidence in applying these ideas independently. I am better prepared for later modules "
+            f"because I can now explain the concepts, relate them to examples, and use them in practical "
+            f"problem-solving instead of relying only on memorization."
         ),
     }
 
@@ -103,6 +166,7 @@ def _make_module(
         "subject": subject,
         "topics": topics,
         "model_sections": _build_sections(module_name, topics),
+        "lengthy_sections": _build_lengthy_sections(module_name, topics),
         "short_sections": _build_short(module_name, topics),
         "wrong_module_sections": _build_wrong(wrong_name, wrong_topics),
         "partial_sections": DEFAULT_PARTIAL,
@@ -485,6 +549,13 @@ def generate_module_pdfs(course_key: str, module_num: int) -> Path:
     samples = [
         ("01_Model_Answer.pdf", f"Model Reflective Journal - {cfg['module_name']}", tuple(cfg["model_sections"].keys()), False, None),
         ("02_Student_Submission_100.pdf", "Student Submission", tuple(cfg["model_sections"].keys()), False, None),
+        (
+            "02_Student_Submission_100_Lengthy.pdf",
+            "Student Submission (Lengthy 100%)",
+            tuple(cfg["lengthy_sections"].keys()),
+            False,
+            {"model_sections": cfg["lengthy_sections"]},
+        ),
         ("03_Student_Submission_80.pdf", "Student Submission", cfg["partial_sections"][80], False, None),
         ("04_Student_Submission_60.pdf", "Student Submission", cfg["partial_sections"][60], False, None),
         ("05_Student_Submission_40.pdf", "Student Submission", cfg["partial_sections"][40], False, None),
@@ -511,8 +582,9 @@ def generate_module_pdfs(course_key: str, module_num: int) -> Path:
         f"RJ format: {RJ_FORMAT_URL}\n\n"
         "Files:\n"
         "  00_Syllabus_*.docx\n"
-        "  01_Model_Answer.pdf\n"
-        "  02_Student_Submission_100.pdf\n"
+        "  01_Model_Answer.pdf — standard model answer\n"
+        "  02_Student_Submission_100.pdf — standard full-score reflection\n"
+        "  02_Student_Submission_100_Lengthy.pdf — elaborative full-score reflection\n"
         "  03-06 partial (80/60/40/20)\n"
         "  07_Student_Submission_0.pdf (wrong module)\n",
         encoding="utf-8",
