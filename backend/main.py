@@ -10,6 +10,8 @@ from pydantic import BaseModel
 
 from fastapi.responses import FileResponse, JSONResponse
 
+from fastapi.staticfiles import StaticFiles
+
 from fastapi.middleware.cors import CORSMiddleware
 
 import os
@@ -172,11 +174,31 @@ app = FastAPI(title="Journal Generator API", version="1.0.0")
 
 
 
+def _cors_origins() -> list[str]:
+
+    origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    extra = os.environ.get("CORS_ORIGINS", "").strip()
+
+    if extra:
+
+        origins.extend(o.strip() for o in extra.split(",") if o.strip())
+
+    public = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
+
+    if public:
+
+        origins.append(f"https://{public.removeprefix('https://').removeprefix('http://')}")
+
+    return list(dict.fromkeys(origins))
+
+
+
 app.add_middleware(
 
     CORSMiddleware,
 
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=_cors_origins(),
 
     allow_credentials=True,
 
@@ -861,5 +883,47 @@ async def extract_only(
     extracted = extract_module_data(syllabus_text, week)
 
     return extracted
+
+
+
+FRONTEND_BUILD_DIR = os.environ.get(
+
+    "FRONTEND_BUILD_DIR",
+
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend_build"),
+
+)
+
+
+
+if os.path.isdir(FRONTEND_BUILD_DIR):
+
+    _static_assets = os.path.join(FRONTEND_BUILD_DIR, "static")
+
+    if os.path.isdir(_static_assets):
+
+        app.mount("/static", StaticFiles(directory=_static_assets), name="frontend-static")
+
+
+
+    @app.get("/{full_path:path}")
+
+    async def serve_frontend(full_path: str):
+
+        candidate = os.path.normpath(os.path.join(FRONTEND_BUILD_DIR, full_path))
+
+        if (
+
+            full_path
+
+            and candidate.startswith(os.path.normpath(FRONTEND_BUILD_DIR))
+
+            and os.path.isfile(candidate)
+
+        ):
+
+            return FileResponse(candidate)
+
+        return FileResponse(os.path.join(FRONTEND_BUILD_DIR, "index.html"))
 
 

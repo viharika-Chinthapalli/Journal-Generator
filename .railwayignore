@@ -1,0 +1,17 @@
+.git
+**/.env
+**/venv
+**/.venv
+**/node_modules
+**/__pycache__
+frontend/build
+backend/outputs
+backend/Syllabus
+backend/test_samples
+backend/google-credentials.json
+backend/google-oauth-token.json
+backend/oauth-client.json
+**/*.mp4
+**/.DS_Store
+backend/venv
+Journal Generator - Google Chrome 2026-09-10 09-57-15.mp4

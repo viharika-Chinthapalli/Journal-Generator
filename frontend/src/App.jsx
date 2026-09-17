@@ -1,7 +1,10 @@
 import { useState, useRef } from "react";
 import axios from "axios";
 
-const API_BASE = "http://localhost:8000";
+const API_BASE = (process.env.REACT_APP_API_URL ?? "http://localhost:8000").replace(
+  /\/$/,
+  ""
+);
 
 const WEEKS = Array.from({ length: 10 }, (_, i) => i + 1);
 const ASSIGNMENTS = [1, 2, 3, 4, 5];

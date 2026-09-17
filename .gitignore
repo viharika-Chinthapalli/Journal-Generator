@@ -33,3 +33,6 @@ journal_outputs/
 
 # Test sample PDFs / syllabi (large local fixtures)
 backend/test_samples/
+
+# Local recordings
+*.mp4
