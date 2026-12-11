@@ -26,7 +26,7 @@ import zipfile
 
 
 
-from syllabus_parser import parse_docx, parse_syllabus, is_syllabus_file
+from syllabus_parser import parse_docx, parse_syllabus, is_syllabus_file, ensure_course_syllabus
 
 from ai_agent import (
     extract_course_subject,
@@ -78,6 +78,22 @@ def _detect_lab(syllabus_text: str) -> bool:
     text_lower = syllabus_text.lower()
 
     return any(kw in text_lower for kw in LAB_KEYWORDS)
+
+
+
+def _require_course_module(syllabus_text: str, min_len: int = 100) -> None:
+
+    if len(syllabus_text) < min_len:
+
+        raise HTTPException(status_code=400, detail="Syllabus file appears empty or unreadable")
+
+    try:
+
+        ensure_course_syllabus(syllabus_text)
+
+    except ValueError as e:
+
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 
@@ -276,11 +292,7 @@ async def generate(
 
         syllabus_text = parse_syllabus(syllabus.filename, file_bytes)
 
-
-
-        if len(syllabus_text) < 100:
-
-            raise HTTPException(status_code=400, detail="Syllabus file appears empty or unreadable")
+        _require_course_module(syllabus_text)
 
         load_mode, parent_id = _parse_load_target(load_mode, parent_resource_id)
 
@@ -474,6 +486,20 @@ async def generate_assignments(
 
                 )
 
+            try:
+
+                ensure_course_syllabus(text)
+
+            except ValueError as e:
+
+                raise HTTPException(
+
+                    status_code=400,
+
+                    detail=f"Module week {week}: {e}",
+
+                )
+
             module_texts[week] = text
 
         syllabus_text = None
@@ -482,10 +508,7 @@ async def generate_assignments(
 
         if syllabus and syllabus.filename and is_syllabus_file(syllabus.filename):
             syllabus_text = parse_syllabus(syllabus.filename, await syllabus.read())
-            if len(syllabus_text) < 100:
-                raise HTTPException(
-                    status_code=400, detail="Syllabus file appears empty or unreadable"
-                )
+            _require_course_module(syllabus_text)
             course_subject = extract_course_subject(syllabus_text)
             all_module_names = list_syllabus_module_names(syllabus_text)
         else:
@@ -633,15 +656,36 @@ async def subject_type(
 ):
 
     if not is_syllabus_file(syllabus.filename):
-
-        raise HTTPException(status_code=400, detail="Syllabus must be .docx or .pdf")
-
-
+        raise HTTPException(
+            status_code=400,
+            detail="This file is not a syllabus. Upload a course module as .docx or .pdf only.",
+        )
 
     file_bytes = await syllabus.read()
+    if not file_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="This file is empty. Upload a course syllabus with module content.",
+        )
+    try:
+        syllabus_text = parse_syllabus(syllabus.filename, file_bytes)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="This file could not be read as a syllabus. Upload a valid .docx or .pdf.",
+        )
 
-    syllabus_text = parse_syllabus(syllabus.filename, file_bytes)
-
+    if len(syllabus_text) < 100:
+        raise HTTPException(
+            status_code=400,
+            detail="This file has no readable syllabus text. Upload a course syllabus with module content.",
+        )
+    try:
+        ensure_course_syllabus(syllabus_text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return {"has_lab": _detect_lab(syllabus_text)}
 
 
@@ -670,13 +714,7 @@ async def generate_all(
 
         syllabus_text = parse_syllabus(syllabus.filename, file_bytes)
 
-
-
-        if len(syllabus_text) < 100:
-
-            raise HTTPException(status_code=400, detail="Syllabus file appears empty or unreadable")
-
-
+        _require_course_module(syllabus_text)
 
         has_lab = _detect_lab(syllabus_text)
 
@@ -879,6 +917,8 @@ async def extract_only(
     file_bytes = await syllabus.read()
 
     syllabus_text = parse_syllabus(syllabus.filename, file_bytes)
+
+    _require_course_module(syllabus_text)
 
     extracted = extract_module_data(syllabus_text, week)
 

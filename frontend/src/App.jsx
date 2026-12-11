@@ -56,6 +56,7 @@ export default function App() {
   const [templateDocUrl, setTemplateDocUrl] = useState("");
   const [sampleSolutionUrl, setSampleSolutionUrl] = useState("");
   const [loading, setLoading] = useState(false);
+  const [checkingFile, setCheckingFile] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [sheetLink, setSheetLink] = useState(null);
@@ -82,33 +83,78 @@ export default function App() {
     setQuestionsDoc(null);
     setAnswersDoc(null);
     setSyllabus(null);
+    setError("");
     setStep(t === "Assignments" ? 3 : 2);
+  };
+
+  const rejectUpload = (message) => {
+    setSyllabus(null);
+    setError(message);
+    if (fileRef.current) fileRef.current.value = "";
   };
 
   const handleFile = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
-    if (!f.name.match(/\.(docx|pdf)$/i)) {
-      setError("Please upload a .docx or .pdf module file");
+    const ext = (f.name.split(".").pop() || "").toLowerCase();
+    const typeLabels = {
+      xlsx: "Excel",
+      xls: "Excel",
+      csv: "CSV",
+      pptx: "PowerPoint",
+      ppt: "PowerPoint",
+      png: "an image",
+      jpg: "an image",
+      jpeg: "an image",
+      gif: "an image",
+      webp: "an image",
+      zip: "a zip file",
+      rar: "an archive",
+      txt: "a text file",
+      doc: "an old Word .doc file",
+    };
+    if (ext !== "docx" && ext !== "pdf") {
+      const kind = typeLabels[ext] || `"${ext || "unknown"}" file`;
+      rejectUpload(
+        `This is not a syllabus (${kind}). Upload a course module syllabus as .docx or .pdf only.`
+      );
       return;
     }
-    setSyllabus(f);
+    if (!f.size) {
+      rejectUpload("This file is empty. Upload a course syllabus with module content.");
+      return;
+    }
     setError("");
-    setStep(3);
-
-    if (contentType === "RLJ") {
-      try {
-        const form = new FormData();
-        form.append("syllabus", f);
-        const res = await axios.post(`${API_BASE}/subject-type`, form);
+    setCheckingFile(true);
+    try {
+      const form = new FormData();
+      form.append("syllabus", f);
+      const res = await axios.post(`${API_BASE}/subject-type`, form);
+      setSyllabus(f);
+      setStep(3);
+      if (contentType === "RLJ") {
         setHasLab(res.data.has_lab);
         if (!res.data.has_lab) {
           setError("This syllabus has no lab component — choose Reflective Journal instead.");
           setContentType("RJ");
         }
-      } catch {
-        setHasLab(true);
       }
+    } catch (err) {
+      const status = err.response?.status;
+      const detail = formatApiError(err.response?.data?.detail);
+      if (status === 400 || status === 422) {
+        rejectUpload(
+          detail && detail !== "Request failed"
+            ? detail
+            : "This file is not a proper course syllabus. Upload a module or BOS syllabus only."
+        );
+        return;
+      }
+      rejectUpload(
+        "Could not check this file. Start the backend on port 8000, then upload the syllabus again."
+      );
+    } finally {
+      setCheckingFile(false);
     }
   };
 
@@ -487,12 +533,14 @@ export default function App() {
             </div>
 
             {step === 2 && !isAssignments ? (
+              <>
               <div
                 className="dropzone"
-                onClick={() => fileRef.current?.click()}
+                onClick={() => !checkingFile && fileRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
+                  if (checkingFile) return;
                   const f = e.dataTransfer.files[0];
                   if (f) handleFile({ target: { files: [f] } });
                 }}
@@ -505,13 +553,17 @@ export default function App() {
                   </svg>
                 </div>
                 <p className="dropzone-text">
-                  Drop the module document here or <span className="link">browse</span>
+                  {checkingFile
+                    ? "Checking file…"
+                    : <>Drop the module document here or <span className="link">browse</span></>}
                 </p>
                 <p className="dropzone-hint">
-                  .docx or .pdf — module content for the selected week (prompts are built from this)
+                  Course syllabus only (.docx or .pdf). Other files, question papers, and empty docs are rejected.
                 </p>
-                <input ref={fileRef} type="file" accept=".docx,.pdf" onChange={handleFile} style={{ display: "none" }} />
+                <input ref={fileRef} type="file" onChange={handleFile} style={{ display: "none" }} />
               </div>
+              {error && <div className="error-box">{error}</div>}
+              </>
             ) : step > 2 && !isAssignments ? (
               <div className="selected-file">
                 <span>{syllabus?.name}</span>
@@ -617,6 +669,8 @@ export default function App() {
                     {answersDoc ? answersDoc.name : "Choose file"}
                   </label>
                 </div>
+
+                {error && step === 3 && <div className="error-box">{error}</div>}
 
                 {step === 3 && (
                   <button className="btn btn-secondary" onClick={handleAssignmentsContinue} type="button">
